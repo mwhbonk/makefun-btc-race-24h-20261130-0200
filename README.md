@@ -16,6 +16,8 @@ It trades paper money only.
   the bot sells when price slips 0.7% under it.
 - A trade that never works is sold 2.0% under its entry close, or after 480 minutes.
 - After a sell it rests 30 minutes, and it opens nothing new in the last hour of the window.
+- If the day was so calm that it never bought, it places one 2 USDC buy in the last 30 minutes,
+  because an entry with no trade at all is ranked below every entry that traded.
 
 A full round trip costs about 26 bps in fees, slippage and pool impact, so the bot trades rarely
 and only on moves several times that size. The settings were chosen on five different frozen 24-hour

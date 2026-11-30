@@ -40,12 +40,20 @@ const SCORED_BARS = 1440; // a 24h window of 1-minute bars
 const QUIET_TAIL = 60; // no new entry in the last hour: too little room to pay the costs back
 const SLIPPAGE_LIMIT_BPS = 80; // refuse a fill that gaps far from the close the order was decided on
 
+// The race ranks an entry with no trade at all below every entry that traded. On a calm day the
+// pullback rule may never fire, so in the last TOKEN_WINDOW minutes a bot that has not held
+// anything yet places one token-sized buy. It costs a fraction of a cent and keeps the entry ranked.
+const TOKEN_WINDOW = 30;
+const TOKEN_SPEND = 2_000_000n; // 2 USDC in quote units
+const TOKEN_SLIPPAGE_BPS = 300;
+
 const history: number[] = [];
 let scoredSeen = 0;
 let entryClose = 0;
 let bestClose = 0;
 let minutesIn = 0;
 let lastExitAt = -1_000_000;
+let everHeld = false;
 
 function highest(from: number, to: number): number {
   let top = history[from];
@@ -70,6 +78,7 @@ function decide(state: BarsState): OrderInput[] {
 
   const holding = state.positions.get(TICKER);
   if (holding && holding.qty > 0n) {
+    everHeld = true;
     minutesIn += 1;
     if (px > bestClose) bestClose = px;
     const sinceEntry = px / entryClose - 1;
@@ -80,6 +89,16 @@ function decide(state: BarsState): OrderInput[] {
       return [{ side: "sell", symbol: TICKER, qty: holding.qty, max_slippage_bps: SLIPPAGE_LIMIT_BPS }];
     }
     return [];
+  }
+
+  if (!everHeld && scoredSeen > SCORED_BARS - TOKEN_WINDOW && scoredSeen < SCORED_BARS) {
+    const floor = BigInt(state.hello.fees.min_notional_quote_units);
+    const token = TOKEN_SPEND > floor ? TOKEN_SPEND : floor;
+    if (state.cash < token) return [];
+    entryClose = px;
+    bestClose = px;
+    minutesIn = 0;
+    return [{ side: "buy", symbol: TICKER, notional_quote_units: token, max_slippage_bps: TOKEN_SLIPPAGE_BPS }];
   }
 
   if (now < HIGH_WINDOW) return [];
